@@ -7,3 +7,15 @@ main { flex: 1; display: flex; min-height: 0; }
 #source-panel { width: 360px; border-left: 1px solid #ccc; display: flex; flex-direction: column; }
 #source-panel h2 { font-size: 13px; margin: 8px 12px; }
 #source { flex: 1; overflow: auto; margin: 0; padding: 0 12px; font-family: ui-monospace, monospace; font-size: 13px; white-space: pre; }
+
+#simulator-panel { display: flex; flex-direction: column; min-height: 40%; border-top: 1px solid #ccc; }
+#sim-status { font-size: 12px; color: #666; padding: 0 12px 4px; }
+#sim-chat { flex: 1; overflow: auto; padding: 4px 12px; display: flex; flex-direction: column; gap: 6px; }
+#sim-chat .user { align-self: flex-end; background: #d6e4ff; border-radius: 10px; padding: 4px 10px; }
+#sim-chat .bot { align-self: flex-start; background: #e8f0dc; border-radius: 10px; padding: 4px 10px; }
+#sim-chat .miss { align-self: flex-start; color: #a05a00; font-size: 12px; }
+#sim-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px; }
+#sim-chips button { border: 1px solid #bbb; background: #fff; border-radius: 12px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+#sim-form { display: flex; padding: 6px 12px; }
+#sim-input { flex: 1; border: 1px solid #bbb; border-radius: 8px; padding: 6px 10px; }
+.blocklyPath.eggsy-flash { fill: #ffd35c; }

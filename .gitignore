@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.eggsy.json
 .vite/
+public/pyodide/
+public/eggscript/
