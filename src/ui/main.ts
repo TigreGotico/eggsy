@@ -70,7 +70,7 @@ function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinitio
       contents: [{ kind: 'block', type: 'code_block' }],
     });
   }
-  return { kind: 'categoryToolbox', contents } as Blockly.utils.toolbox.ToolboxDefinition;
+  return { kind: "categoryToolbox", contents } as unknown as Blockly.utils.toolbox.ToolboxDefinition;
 }
 
 const blocklyDiv = document.getElementById('blockly')!;
