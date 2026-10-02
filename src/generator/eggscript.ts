@@ -13,7 +13,12 @@
  *     trailing newline.
  */
 import * as Blockly from 'blockly';
-import { slugifyIntent, NamePool } from './slug';
+import { slugifyIntent, NamePool, TopicMap } from './slug';
+import { findEnclosingIntent } from '../blocks/definitions';
+
+const ORDER_NONE = 99;
+const SLOT_NAME_RE = /^[a-z_][a-z0-9_]*$/
+const RESERVED = new Set(['scope', 'session', 'lang', 'intent', 'layer']);
 
 export const EGGSY_VERSION = '0.1';
 export const EGGSCRIPT_VERSION = '0.2';
@@ -27,6 +32,8 @@ interface NamedBlock extends Block {
 }
 
 export class EggscriptGenerator extends Blockly.Generator {
+  readonly topics = new TopicMap();
+
   init(): void {
     // eggscript has no indentation levels (ide.md 6.1: leading whitespace on
     // structural lines is removed), so statementToCode must not prefix INDENT
@@ -37,10 +44,32 @@ export class EggscriptGenerator extends Blockly.Generator {
   constructor(name = 'Eggscript') {
     super(name);
     this.forBlock['bot_say'] = (block: Block): string => {
-      return '- ' + lineText((block as NamedBlock).getFieldValue('LINE')) + '\n';
+      return '- ' + this.speakLine(block, '-') + '\n';
     };
     this.forBlock['bot_say_sequence'] = (block: Block): string => {
-      return '> ' + lineText((block as NamedBlock).getFieldValue('LINE')) + '\n';
+      return '> ' + this.speakLine(block, '>') + '\n';
+    };
+    this.forBlock['slot_decl'] = (block: Block): [string, number] => {
+      const name = (block.getFieldValue('NAME') ?? '').trim().toLowerCase();
+      if (!name || !SLOT_NAME_RE.test(name)) {
+        throw new GenerationError(
+          `Slot names can only use lowercase letters, numbers and _ - got "${name}"`,
+        );
+      }
+      if (RESERVED.has(name)) {
+        throw new GenerationError(`"${name}" is a reserved word - pick another slot name`);
+      }
+      const type = block.getFieldValue('TYPE') ?? 'str';
+      const optional = block.getFieldValue('OPTIONAL') === true
+        || block.getFieldValue('OPTIONAL') === 'TRUE';
+      const suffix = type === 'str' ? '' : `:${type}`;
+      return [optional ? `{${name}${suffix}?}` : `{${name}${suffix}}`, ORDER_NONE];
+    };
+    this.forBlock['enable_layer'] = (block: Block): string => {
+      return `@enable ${this.topics.allocate(block.getFieldValue('TOPIC'))}\n`;
+    };
+    this.forBlock['disable_layer'] = (block: Block): string => {
+      return `@disable ${this.topics.allocate(block.getFieldValue('TOPIC'))}\n`;
     };
     // v13 scrub_ signature: (block, code, thisOnly). Our blocks each end
     // with \n so plain concatenation is the join
@@ -114,14 +143,71 @@ export class EggscriptGenerator extends Blockly.Generator {
     return lines.length ? lines.join('\n') + '\n' : '';
   }
 
+  /** One - or > line: text plus an optional slot reference (spec 9.2). */
+  speakLine(block: Block, sigil: string): string {
+    const text = lineText(block.getFieldValue('LINE'));
+    const refBlock = block.getInputTargetBlock?.('REF');
+    if (!refBlock) {
+      return text;
+    }
+    if (refBlock.type !== 'slot_ref') {
+      throw new GenerationError('Only a slot block can go next to a "Bot says" block');
+    }
+    const name = lineText(refBlock.getFieldValue('NAME')).toLowerCase();
+    const declared = this.declaredSlots(block);
+    if (!declared.includes(name)) {
+      throw new GenerationError(
+        `The slot "${name}" is not available here - declare it in a ` +
+          `"the user says" row of this part first`,
+      );
+    }
+    return `${text} {${name}}`.trim();
+  }
+
+  /** Slot names declared by the enclosing intent's utterance rows (spec 9.5). */
+  declaredSlots(block: Block): string[] {
+    const intent = findEnclosingIntent(block);
+    if (!intent) {
+      return [];
+    }
+    const names: string[] = [];
+    let row = intent.getInputTargetBlock?.('UTTERANCES');
+    while (row) {
+      const slot = row.getInputTargetBlock?.('SLOT');
+      if (slot) {
+        const name = lineText(slot.getFieldValue('NAME')).toLowerCase();
+        if (name && !names.includes(name)) {
+          names.push(name);
+        }
+      }
+      row = row.nextConnection?.targetBlock() ?? null;
+    }
+    return names;
+  }
+
+  /** Intent section including its auto-generated name (dedup across file). */
+  intentSection(b: Block, names: NamePool, seen: Set<string>): string {
+    const first = b.getInputTargetBlock?.('UTTERANCES') as NamedBlock | null;
+    const firstText = first ? lineText(first.getFieldValue('UTTERANCE')) : '';
+    const name = names.allocate(slugifyIntent(firstText));
+    seen.add(name);
+    return this.intentBlock(b, name);
+  }
+
   /** Emit one intent section, e.g. "# hello\n+ hello\n- hello there\n". */
   intentBlock(block: Block, intentName: string): string {
     const rows: string[] = [];
     let row = block.getInputTargetBlock?.('UTTERANCES');
     while (row) {
       const text = lineText((row as NamedBlock).getFieldValue('UTTERANCE'));
-      if (text) {
-        rows.push(`+ ${text}`);
+      let line = text;
+      const slot = row.getInputTargetBlock?.('SLOT');
+      if (slot) {
+        const code = this.valueToCode(row, 'SLOT', ORDER_NONE);
+        line = code ? `${text} ${code}`.trim() : text;
+      }
+      if (line) {
+        rows.push(`+ ${line}`);
       }
       row = row.nextConnection?.targetBlock() ?? null;
     }
@@ -143,13 +229,23 @@ export class EggscriptGenerator extends Blockly.Generator {
   /** Full document, byte-exact per spec section 4. */
   workspaceToEggscript(workspace: Blockly.Workspace): string {
     const names = new NamePool();
-    const intents = this.topBlocksSorted(workspace)
-      .filter((b) => b.type === 'when_utterance')
-      .map((b) => {
-        const first = b.getInputTargetBlock?.('UTTERANCES') as NamedBlock | null;
-        const firstText = first ? lineText(first.getFieldValue('UTTERANCE')) : '';
-        return this.intentBlock(b, names.allocate(slugifyIntent(firstText)));
-      });
+    const sections: string[] = [];
+    const seen = new Set<string>();
+    for (const b of this.topBlocksSorted(workspace)) {
+      if (b.type === 'layer_header') {
+        const target = b.nextConnection?.targetBlock();
+        if (!target || target.type !== 'when_utterance') {
+          throw new GenerationError(
+            '"Only available after" needs a "When the user says" block under it',
+          );
+        }
+        const n = this.topics.allocate(b.getFieldValue('TOPIC'));
+        sections.push(`@layer ${n}\n` + this.intentSection(target, names, seen));
+      } else if (b.type === 'when_utterance') {
+        sections.push(this.intentSection(b, names, seen));
+      }
+    }
+    const intents = sections;
 
     const parts: string[] = [this.header()];
     const dir = this.directives(workspace);

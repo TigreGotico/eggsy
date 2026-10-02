@@ -36,13 +36,17 @@ export const BLOCK_DEFS: BlockDef[] = [
     message2: 'then do',
     message3: '%1',
     args3: [{ type: 'input_statement', name: 'DO', check: ACTION }],
+    previousStatement: 'section',
     colour: 210,
     tooltip: 'What the user can say, and what the bot does then',
   },
   {
     type: 'utterance_row',
-    message0: '+ %1',
-    args0: [{ type: 'field_input', name: 'UTTERANCE', text: 'hello' }],
+    message0: '+ %1 %2',
+    args0: [
+      { type: 'field_input', name: 'UTTERANCE', text: 'hello' },
+      { type: 'input_value', name: 'SLOT', check: 'slot' },
+    ],
     colour: 210,
     previousStatement: UTTERANCE_ROW,
     nextStatement: UTTERANCE_ROW,
@@ -50,17 +54,69 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'bot_say',
-    message0: 'Bot says: %1',
-    args0: [{ type: 'field_input', name: 'LINE', text: 'hello there' }],
+    message0: 'Bot says: %1 %2',
+    args0: [
+      { type: 'field_input', name: 'LINE', text: 'hello there' },
+      { type: 'input_value', name: 'REF', check: null },
+    ],
     colour: 60,
     previousStatement: ACTION,
     nextStatement: ACTION,
     tooltip: 'The bot says this. Two "Bot says" blocks in a row are alternatives.',
   },
   {
+    type: 'slot_decl',
+    message0: 'slot: name %1 type %2 optional %3',
+    args0: [
+      { type: 'field_input', name: 'NAME', text: 'name' },
+      {
+        type: 'field_dropdown',
+        name: 'TYPE',
+        options: [
+          ['text', 'str'],
+          ['number', 'int'],
+          ['decimal', 'float'],
+        ],
+      },
+      { type: 'field_checkbox', name: 'OPTIONAL', checked: false },
+    ],
+    colour: 330,
+    output: 'slot',
+    tooltip: 'A name the user fills in when they talk',
+  },
+  {
+    type: 'layer_header',
+    message0: 'Only available after: %1',
+    args0: [{ type: 'field_input', name: 'TOPIC', text: 'my topic' }],
+    colour: 160,
+    nextStatement: 'section',
+    tooltip: 'This part of the skill unlocks after a topic',
+  },
+  {
+    type: 'enable_layer',
+    message0: 'Unlock topic: %1',
+    args0: [{ type: 'field_input', name: 'TOPIC', text: 'my topic' }],
+    colour: 160,
+    previousStatement: 'action',
+    nextStatement: 'action',
+    tooltip: 'Unlock a topic',
+  },
+  {
+    type: 'disable_layer',
+    message0: 'Lock topic: %1',
+    args0: [{ type: 'field_input', name: 'TOPIC', text: 'my topic' }],
+    colour: 160,
+    previousStatement: 'action',
+    nextStatement: 'action',
+    tooltip: 'Lock a topic again',
+  },
+  {
     type: 'bot_say_sequence',
-    message0: 'Bot says in order: %1',
-    args0: [{ type: 'field_input', name: 'LINE', text: 'hello there' }],
+    message0: 'Bot says in order: %1 %2',
+    args0: [
+      { type: 'field_input', name: 'LINE', text: 'hello there' },
+      { type: 'input_value', name: 'REF', check: null },
+    ],
     colour: 60,
     previousStatement: ACTION,
     nextStatement: ACTION,
@@ -68,6 +124,59 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
 ];
 
+// spec 9.2/9.5: the slot reference dropdown only ever offers names declared
+// by the enclosing intent's utterance rows - computed live when the menu opens
+export function slotOptionsFor(block: Blockly.Block): string[][] {
+  const intent = findEnclosingIntent(block);
+  if (!intent) {
+    return [['(drop me inside a "Bot says" block)', '']];
+  }
+  const names: string[] = [];
+  let row = intent.getInputTargetBlock?.('UTTERANCES');
+  while (row) {
+    const slot = row.getInputTargetBlock?.('SLOT');
+    if (slot) {
+      const name = (slot.getFieldValue('NAME') ?? '').trim().toLowerCase();
+      if (name && !names.includes(name)) {
+        names.push(name);
+      }
+    }
+    row = row.nextConnection?.targetBlock() ?? null;
+  }
+  if (names.length === 0) {
+    return [['(declare a slot in a "the user says" row first)', '']];
+  }
+  return names.map((n) => [n, n]);
+}
+
+/** Walk parent connections up to the enclosing When-user-says container. */
+export function findEnclosingIntent(block: Blockly.Block): Blockly.Block | null {
+  let current: Blockly.Block | null = block;
+  while (current) {
+    if (current.type === 'when_utterance') {
+      return current;
+    }
+    current = current.getParent?.() ?? null;
+  }
+  return null;
+}
+
 export function defineBlocks(): void {
   Blockly.common.defineBlocksWithJsonArray(BLOCK_DEFS as unknown[]);
+  // slot_ref carries a live dropdown, so it is defined in JS, not JSON
+  (Blockly.Blocks as Record<string, unknown>)['slot_ref'] = {
+    init(this: Blockly.Block): void {
+      this.appendDummyInput()
+        .appendField('say slot:')
+        .appendField(
+          new Blockly.FieldDropdown(
+            ((): string[][] => slotOptionsFor(this)) as never,
+          ),
+          'NAME',
+        );
+      this.setOutput(true, null);
+      this.setColour(330);
+      this.setTooltip('Say the name the user gave');
+    },
+  };
 }

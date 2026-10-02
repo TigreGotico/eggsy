@@ -42,6 +42,22 @@ const toolbox: Blockly.utils.toolbox.ToolboxDefinition = {
         { kind: 'block', type: 'bot_say_sequence' },
       ],
     },
+    {
+      kind: 'category',
+      name: 'Variables',
+      colour: '330',
+      contents: [{ kind: 'block', type: 'slot_decl' }],
+    },
+    {
+      kind: 'category',
+      name: 'Layers',
+      colour: '160',
+      contents: [
+        { kind: 'block', type: 'layer_header' },
+        { kind: 'block', type: 'enable_layer' },
+        { kind: 'block', type: 'disable_layer' },
+      ],
+    },
   ],
 };
 

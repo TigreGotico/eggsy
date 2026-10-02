@@ -23,3 +23,38 @@ export class NamePool {
     return count === 0 ? base : `${base}_${count + 1}`;
   }
 }
+
+/** Layer topics (spec 3.5): kids name topics, the editor maps to integers.
+ *  The map is stable for the lifetime of the generator (and seeded by the
+ *  importer so re-export is byte-identical). */
+export class TopicMap {
+  private byName = new Map<string, number>();
+  private byInt = new Map<number, string>();
+
+  allocate(topic: string): number {
+    const key = topic.trim().toLowerCase() || 'topic';
+    let n = this.byName.get(key);
+    if (n === undefined) {
+      n = this.byName.size + 1;
+      this.byName.set(key, n);
+      this.byInt.set(n, key);
+    }
+    return n;
+  }
+
+  /** importer: bind an existing integer to a topic name */
+  seed(n: number, topic: string): void {
+    this.byInt.set(n, topic);
+    if (!this.byName.has(topic)) {
+      this.byName.set(topic, n);
+    }
+  }
+
+  topicOf(n: number): string | undefined {
+    return this.byInt.get(n);
+  }
+
+  get size(): number {
+    return this.byName.size;
+  }
+}
