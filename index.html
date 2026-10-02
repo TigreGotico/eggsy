@@ -4,28 +4,39 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Eggsy</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <header>
     <h1>Eggsy</h1>
-    <button id="btn-hello">Say hello example</button>
-    <button id="btn-export-skill" disabled>Export OVOS skill</button>
-    <button id="btn-export-chatbot" disabled>Export chatbot</button>
-    <button id="btn-download">Download .eggscript</button>
-    <label id="advanced-toggle"><input type="checkbox" id="chk-advanced" /> advanced blocks</label>
+    <label data-i18n="ui.starters">Starter projects</label>
+    <select id="starter-select"></select>
+    <button id="btn-tour" data-i18n="ui.tour">Show me around</button>
+    <button id="btn-export-skill" disabled data-i18n="ui.export_skill">Export OVOS skill</button>
+    <button id="btn-export-chatbot" disabled data-i18n="ui.export_chatbot">Export chatbot</button>
+    <button id="btn-download" data-i18n="ui.download">Download .eggscript</button>
+    <label id="advanced-toggle"><input type="checkbox" id="chk-advanced" /> <span data-i18n="ui.advanced">advanced blocks</span></label>
+    <label id="keyboard-toggle"><input type="checkbox" id="chk-keyboard" /> <span data-i18n="ui.keyboard">keyboard mode</span></label>
+    <select id="theme-select" aria-label="theme">
+      <option value="bright">bright</option>
+      <option value="high-contrast">high-contrast</option>
+      <option value="dark">dark</option>
+    </select>
   </header>
   <main>
-    <div id="blockly"></div>
+    <div id="blockly">
+      <div id="tour-bar" style="display: none" title="click for the next step"></div>
+    </div>
     <section id="source-panel">
-      <h2>Eggscript (read-only)</h2>
+      <h2 data-i18n="ui.source">Eggscript (read-only)</h2>
       <pre id="source"></pre>
       <div id="simulator-panel">
-        <h2>Try it</h2>
+        <h2 data-i18n="ui.tryit">Try it</h2>
         <div id="sim-status">loading the real eggscript brain...</div>
         <div id="sim-chat"></div>
         <div id="sim-chips"></div>
-        <form id="sim-form"><input id="sim-input" placeholder="say something..." autocomplete="off" /></form>
+        <form id="sim-form"><input id="sim-input" autocomplete="off" /></form>
       </div>
     </section>
   </main>

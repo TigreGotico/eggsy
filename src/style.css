@@ -21,3 +21,23 @@ main { flex: 1; display: flex; min-height: 0; }
 .blocklyPath.eggsy-flash { fill: #ffd35c; }
 
 #advanced-toggle { margin-left: auto; font-size: 12px; color: #555; display: flex; gap: 4px; align-items: center; }
+
+#tour-bar {
+  position: absolute;
+  z-index: 30;
+  bottom: 12px;
+  left: 12px;
+  right: 30%;
+  background: #fff8d6;
+  border: 1px solid #e0c94f;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+}
+#blockly { position: relative; }
+#keyboard-toggle { font-size: 12px; color: #555; display: flex; gap: 4px; align-items: center; }
+body[data-eggsy-theme="dark"] { background: #1e1e1e; color: #eee; }
+body[data-eggsy-theme="dark"] header { border-color: #444; }
+body[data-eggsy-theme="high-contrast"] { background: #fff; color: #000; }

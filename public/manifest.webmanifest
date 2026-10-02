@@ -1,0 +1,10 @@
+{
+  "name": "Eggsy",
+  "short_name": "Eggsy",
+  "description": "Build OVOS skills with blocks",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#5b80a5",
+  "icons": []
+}

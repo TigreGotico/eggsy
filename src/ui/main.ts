@@ -1,6 +1,8 @@
 /**
- * Eggsy UI shell (M1): workspace + toolbox + always-visible read-only
- * source pane (spec 1.5) + "Say hello" starter project (spec 10.1).
+ * Eggsy UI shell - visual-editor spec v0.1:
+ * workspace + toolbox + read-only source pane (1.5) + always-visible
+ * simulator (6.1) + starters with guided walkthrough (10) + themes and
+ * locales (7/12.3) + keyboard navigation toggle (12.1).
  */
 import * as Blockly from 'blockly';
 import { defineBlocks } from '../blocks/definitions';
@@ -8,21 +10,26 @@ import { EggscriptGenerator } from '../generator/eggscript';
 import { Simulator } from '../sim/simulator';
 import { slugifyIntent } from '../generator/slug';
 import { addExportGlue, exportSkill, exportChatbot } from '../export/exporter';
+import { translator, type Locale } from '../i18n';
+import { THEMES, applyPageTheme, type ThemeName } from './themes';
+import { STARTERS, type Starter } from './starters';
 
-defineBlocks();
+const locale = (localStorage.getItem('eggsy.lang.ui') as Locale) || 'en';
+const t = translator(locale);
+defineBlocks(locale);
 const generator = new EggscriptGenerator();
 
 function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinition {
   const contents: Array<Record<string, unknown>> = [
     {
       kind: 'category',
-      name: 'About',
+      name: t('cat.about'),
       colour: '290',
       contents: [{ kind: 'block', type: 'about_skill' }],
     },
     {
       kind: 'category',
-      name: 'When user\u2026',
+      name: t('cat.when'),
       colour: '210',
       contents: [
         {
@@ -37,7 +44,7 @@ function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinitio
     },
     {
       kind: 'category',
-      name: 'Bot says',
+      name: t('cat.bot'),
       colour: '60',
       contents: [
         { kind: 'block', type: 'bot_say' },
@@ -46,13 +53,13 @@ function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinitio
     },
     {
       kind: 'category',
-      name: 'Variables',
+      name: t('cat.variables'),
       colour: '330',
       contents: [{ kind: 'block', type: 'slot_decl' }],
     },
     {
       kind: 'category',
-      name: 'Layers',
+      name: t('cat.layers'),
       colour: '160',
       contents: [
         { kind: 'block', type: 'layer_header' },
@@ -62,19 +69,23 @@ function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinitio
     },
   ];
   if (advanced) {
-    // spec 3.6/7: the Code category is hidden until the kid opts in
     contents.push({
       kind: 'category',
-      name: 'Code',
+      name: t('cat.code'),
       colour: '0',
       contents: [{ kind: 'block', type: 'code_block' }],
     });
   }
-  return { kind: "categoryToolbox", contents } as unknown as Blockly.utils.toolbox.ToolboxDefinition;
+  return { kind: 'categoryToolbox', contents } as unknown as Blockly.utils.toolbox.ToolboxDefinition;
 }
 
 const blocklyDiv = document.getElementById('blockly')!;
-const workspace = Blockly.inject(blocklyDiv, { toolbox: buildToolbox(false) as never });
+const theme = (localStorage.getItem('eggsy.theme') as ThemeName) || 'bright';
+const workspace = Blockly.inject(blocklyDiv, {
+  toolbox: buildToolbox(false) as never,
+  theme: THEMES[theme] ?? THEMES.bright,
+});
+applyPageTheme(theme);
 const sourcePane = document.getElementById('source') as HTMLPreElement;
 
 const simulator = new Simulator();
@@ -86,7 +97,6 @@ let currentScript = '';
 let simReady = false;
 let lastLoad = 0;
 
-// browser readers for the vendored runtime (scripts/vendor_*.sh)
 const fetchText = (p: string) => fetch(`./eggscript/${p}`).then((r) => r.text());
 
 function chatLine(text: string, cls: string): void {
@@ -113,7 +123,12 @@ function renderChips(): void {
   }
 }
 
-/** spec 6.3: flash the matched intent's block for ~400ms */
+function flashBlock(block: Blockly.Block): void {
+  const svg = (block as unknown as { getSvgRoot?: () => SVGElement }).getSvgRoot?.();
+  svg?.classList.add('eggsy-flash');
+  setTimeout(() => svg?.classList.remove('eggsy-flash'), 400);
+}
+
 function flashIntent(intentName: string | null): void {
   if (!intentName) {
     return;
@@ -125,9 +140,7 @@ function flashIntent(intentName: string | null): void {
     const first = block.getInputTargetBlock?.('UTTERANCES');
     const text = first?.getFieldValue?.('UTTERANCE') ?? '';
     if (slugifyIntent(String(text)) === intentName) {
-      const svg = (block as unknown as { getSvgRoot?: () => SVGElement }).getSvgRoot?.();
-      svg?.classList.add('eggsy-flash');
-      setTimeout(() => svg?.classList.remove('eggsy-flash'), 400);
+      flashBlock(block);
     }
   }
 }
@@ -141,7 +154,7 @@ function submitToSim(): void {
   chatLine(utt, 'user');
   const reply = simulator.say(utt);
   if (reply.intentName === null) {
-    chatLine("I didn't understand that yet - try one of these:", 'miss');
+    chatLine(t('ui.miss'), 'miss');
   } else {
     for (const line of reply.replies) {
       chatLine(line, 'bot');
@@ -156,7 +169,6 @@ document.getElementById('sim-form')?.addEventListener('submit', (e) => {
   submitToSim();
 });
 
-// restart-on-edit (spec 1.4/6): debounce, then reload the simulator script
 function reloadSim(): void {
   const stamp = Date.now();
   lastLoad = stamp;
@@ -190,12 +202,72 @@ function render(): void {
 }
 workspace.addChangeListener((): void => render());
 
-// boot the pyodide runtime once (it is heavy - keep it off the editor path)
+// spec 10: starters + a no-network guided walkthrough
+let currentStarter: Starter | null = null;
+let tourStep = -1;
+const tourBar = document.getElementById('tour-bar') as HTMLDivElement;
+
+function loadStarter(starter: Starter): void {
+  currentStarter = starter;
+  tourStep = -1;
+  workspace.clear();
+  Blockly.serialization.workspaces.load(starter.state as never, workspace);
+  render();
+}
+
+function nextTourStep(): void {
+  if (!currentStarter) {
+    return;
+  }
+  tourStep += 1;
+  if (tourStep >= currentStarter.tour.length) {
+    tourBar.style.display = 'none';
+    tourStep = -1;
+    return;
+  }
+  const step = currentStarter.tour[tourStep];
+  tourBar.style.display = 'flex';
+  tourBar.textContent = step.caption[locale] ?? step.caption.en;
+  const block = workspace.getBlockById(step.blockId);
+  if (block) {
+    flashBlock(block);
+    const svg = (block as unknown as { getSvgRoot?: () => SVGElement }).getSvgRoot?.();
+    svg?.scrollIntoView?.({ block: 'center', inline: 'center' });
+  }
+}
+
+const starterSelect = document.getElementById('starter-select') as HTMLSelectElement;
+for (const starter of STARTERS) {
+  const opt = document.createElement('option');
+  opt.value = starter.id;
+  opt.textContent = starter.title[locale] ?? starter.title.en;
+  starterSelect.appendChild(opt);
+}
+starterSelect.addEventListener('change', () => {
+  const starter = STARTERS.find((s) => s.id === starterSelect.value);
+  if (starter) {
+    loadStarter(starter);
+  }
+});
+document.getElementById('btn-tour')?.addEventListener('click', () => {
+  if (!currentStarter) {
+    loadStarter(STARTERS[0]);
+    starterSelect.value = STARTERS[0].id;
+  }
+  nextTourStep();
+});
+tourBar.addEventListener('click', () => nextTourStep());
+
+// open the first starter right away so the canvas is never empty
+loadStarter(STARTERS[0]);
+
+// exports (spec 11)
+const simPrivate = simulator as unknown as { pyodide?: unknown };
 simulator
   .ready(fetchText, fetchText)
   .then(() => {
     simReady = true;
-    simStatus.textContent = 'the eggscript brain is running in your browser';
+    simStatus.textContent = t('ui.sim_ready');
     if (currentScript.trim() !== '') {
       try {
         simulator.load(currentScript);
@@ -204,21 +276,14 @@ simulator
       }
       renderChips();
     }
+    addExportGlue(simPrivate.pyodide as never);
+    document.getElementById('btn-export-skill')?.removeAttribute('disabled');
+    document.getElementById('btn-export-chatbot')?.removeAttribute('disabled');
   })
   .catch((err) => {
     simStatus.textContent = 'simulator could not start: ' + String(err);
   });
 
-// exports (spec 11): the reference compilers run in the same pyodide runtime
-const simPrivate = simulator as unknown as { pyodide?: unknown };
-simulator
-  .ready(fetchText, fetchText)
-  .then(() => {
-    addExportGlue(simPrivate.pyodide as never);
-    document.getElementById('btn-export-skill')?.removeAttribute('disabled');
-    document.getElementById('btn-export-chatbot')?.removeAttribute('disabled');
-  })
-  .catch(() => undefined);
 document.getElementById('btn-export-skill')?.addEventListener('click', () => {
   if (simPrivate.pyodide && currentScript.trim() !== '') {
     try {
@@ -238,50 +303,43 @@ document.getElementById('btn-export-chatbot')?.addEventListener('click', () => {
   }
 });
 
-// spec 7: eggsy.advancedBlocks - reveals the Code category
-document.getElementById('chk-advanced')?.addEventListener('change', (e) => {
-  const checked = (e.target as HTMLInputElement).checked;
-  (workspace as unknown as { updateToolbox(d: unknown): void }).updateToolbox(
-    buildToolbox(checked),
-  );
-});
-
-/** Spec 10 starter project 1: "Say hello". */
-const HELLO = {
-  blocks: {
-    blocks: [
-      {
-        type: 'about_skill',
-        id: 'about',
-        x: 20,
-        y: 20,
-        fields: { SKILL_NAME: 'say hello' },
-      },
-      {
-        type: 'when_utterance',
-        id: 'when-hello',
-        x: 20,
-        y: 140,
-        inputs: {
-          UTTERANCES: {
-            block: { type: 'utterance_row', id: 'utt-hello', fields: { UTTERANCE: 'hello' } },
-          },
-          DO: { block: { type: 'bot_say', id: 'say-hello', fields: { LINE: 'hello there' } } },
-        },
-      },
-    ],
-  },
-};
-
-document.getElementById('btn-hello')?.addEventListener('click', () => {
-  Blockly.serialization.workspaces.load(HELLO, workspace);
-  render();
-});
+// download .eggscript (spec 11 graduate-to-text)
 document.getElementById('btn-download')?.addEventListener('click', () => {
-  const blob = new Blob([sourcePane.textContent ?? ''], { type: 'text/plain' });
+  const blob = new Blob([currentScript], { type: 'text/plain' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'skill.eggscript';
   a.click();
   URL.revokeObjectURL(a.href);
 });
+
+// spec 7 settings
+document.getElementById('chk-advanced')?.addEventListener('change', (e) => {
+  const checked = (e.target as HTMLInputElement).checked;
+  (workspace as unknown as { updateToolbox(d: unknown): void }).updateToolbox(
+    buildToolbox(checked),
+  );
+});
+document.getElementById('chk-keyboard')?.addEventListener('change', (e) => {
+  const checked = (e.target as HTMLInputElement).checked;
+  (workspace as unknown as { keyboardAccessibilityMode: boolean }).keyboardAccessibilityMode =
+    checked;
+});
+const themeSelect = document.getElementById('theme-select') as HTMLSelectElement;
+themeSelect.value = theme;
+themeSelect.addEventListener('change', () => {
+  const name = themeSelect.value as ThemeName;
+  localStorage.setItem('eggsy.theme', name);
+  workspace.setTheme(THEMES[name] ?? THEMES.bright);
+  applyPageTheme(name);
+});
+
+// localization of the static chrome (spec 12.3)
+document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+  el.textContent = t(el.dataset.i18n ?? '');
+});
+(document.getElementById('sim-input') as HTMLInputElement).placeholder = t('ui.placeholder');
+simStatus.textContent = t('ui.sim_loading');
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+}

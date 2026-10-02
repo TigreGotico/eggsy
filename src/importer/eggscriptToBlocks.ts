@@ -8,7 +8,7 @@
  * The generator's own header is stripped on load and re-emitted on save, so
  * an immediate re-export is byte-identical (spec 5 round-trip).
  */
-import { slugifyIntent } from '../generator/slug';
+import { slugifyIntent, NamePool } from '../generator/slug';
 import type { EggscriptGenerator } from '../generator/eggscript';
 
 export class ImportError extends Error {}
@@ -179,7 +179,9 @@ export function eggscriptToState(
     throw new ImportError(`Cannot read line ${i + 1}: "${line}"`);
   }
 
-  // build Blockly state
+  // build Blockly state; intent names depend on global dedup order, so the
+  // hand-written check runs against the same NamePool the generator uses
+  const namePool = new NamePool();
   const blocks: Array<Record<string, unknown>> = [];
   const aboutFields = Object.fromEntries(
     Object.entries(about).map(([k, v]) => [k === 'name' ? 'SKILL_NAME' : k.toUpperCase(), v]),
@@ -192,7 +194,7 @@ export function eggscriptToState(
     if (intent.utterances.length === 0) {
       throw new ImportError(`The intent "${intent.name}" has nothing the user says.`);
     }
-    const generated = slugifyIntent(intent.utterances[0].text);
+    const generated = namePool.allocate(slugifyIntent(intent.utterances[0].text));
     if (intent.name !== generated) {
       throw new ImportError(
         `The intent name "${intent.name}" was written by hand - blocks make their own names.`,

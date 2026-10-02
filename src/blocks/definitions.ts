@@ -4,6 +4,7 @@
  * Hues are fixed by spec section 2 so screenshots stay consistent.
  */
 import * as Blockly from 'blockly';
+import { translator, type Locale } from '../i18n';
 
 // statement check types, used for the "you can't break it" connection rules
 export const UTTERANCE_ROW = 'utterance_row';
@@ -15,10 +16,12 @@ interface BlockDef {
   [key: string]: unknown;
 }
 
-export const BLOCK_DEFS: BlockDef[] = [
+export function buildBlockDefs(locale: Locale = 'en'): BlockDef[] {
+  const t = translator(locale);
+  return [
   {
     type: 'about_skill',
-    message0: 'About this skill: name %1 author %2 email %3 license %4',
+    message0: t('block.about'),
     args0: [
       { type: 'field_input', name: 'SKILL_NAME', text: '' },
       { type: 'field_input', name: 'AUTHOR', text: '' },
@@ -30,10 +33,10 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'when_utterance',
-    message0: 'When the user says:',
+    message0: t('block.when'),
     message1: '%1',
     args1: [{ type: 'input_statement', name: 'UTTERANCES', check: UTTERANCE_ROW }],
-    message2: 'then do',
+    message2: t('block.then'),
     message3: '%1',
     args3: [{ type: 'input_statement', name: 'DO', check: ACTION }],
     previousStatement: 'section',
@@ -42,7 +45,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'utterance_row',
-    message0: '+ %1 %2',
+    message0: t('block.utterance_row'),
     args0: [
       { type: 'field_input', name: 'UTTERANCE', text: 'hello' },
       { type: 'input_value', name: 'SLOT', check: 'slot' },
@@ -54,7 +57,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'bot_say',
-    message0: 'Bot says: %1 %2',
+    message0: t('block.bot_say'),
     args0: [
       { type: 'field_input', name: 'LINE', text: 'hello there' },
       { type: 'input_value', name: 'REF', check: null },
@@ -66,16 +69,16 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'slot_decl',
-    message0: 'slot: name %1 type %2 optional %3',
+    message0: t('block.slot_decl'),
     args0: [
       { type: 'field_input', name: 'NAME', text: 'name' },
       {
         type: 'field_dropdown',
         name: 'TYPE',
         options: [
-          ['text', 'str'],
-          ['number', 'int'],
-          ['decimal', 'float'],
+          [t('slot_type.text'), 'str'],
+          [t('slot_type.number'), 'int'],
+          [t('slot_type.decimal'), 'float'],
         ],
       },
       { type: 'field_checkbox', name: 'OPTIONAL', checked: false },
@@ -86,7 +89,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'code_block',
-    message0: 'Run Python: %1',
+    message0: t('block.code_block'),
     args0: [{ type: 'field_input', name: 'CODE', text: 'scope["result"] = 1 + 1' }],
     colour: 0,
     previousStatement: 'action',
@@ -95,7 +98,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'layer_header',
-    message0: 'Only available after: %1',
+    message0: t('block.layer_header'),
     args0: [{ type: 'field_input', name: 'TOPIC', text: 'my topic' }],
     colour: 160,
     nextStatement: 'section',
@@ -103,7 +106,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'enable_layer',
-    message0: 'Unlock topic: %1',
+    message0: t('block.enable_layer'),
     args0: [{ type: 'field_input', name: 'TOPIC', text: 'my topic' }],
     colour: 160,
     previousStatement: 'action',
@@ -112,7 +115,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'disable_layer',
-    message0: 'Lock topic: %1',
+    message0: t('block.disable_layer'),
     args0: [{ type: 'field_input', name: 'TOPIC', text: 'my topic' }],
     colour: 160,
     previousStatement: 'action',
@@ -121,7 +124,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
   {
     type: 'bot_say_sequence',
-    message0: 'Bot says in order: %1 %2',
+    message0: t('block.bot_say_sequence'),
     args0: [
       { type: 'field_input', name: 'LINE', text: 'hello there' },
       { type: 'input_value', name: 'REF', check: null },
@@ -131,7 +134,8 @@ export const BLOCK_DEFS: BlockDef[] = [
     nextStatement: ACTION,
     tooltip: 'The bot says this, and any sequence blocks below it follow in order',
   },
-];
+  ];
+}
 
 /** Keeps a stored name even when the live options do not contain it yet:
  *  during serialization load the connections are not wired, so the live
@@ -214,13 +218,14 @@ export function namesAvailableAt(target: Blockly.Block): string[] {
   return names;
 }
 
-export function defineBlocks(): void {
-  Blockly.common.defineBlocksWithJsonArray(BLOCK_DEFS as unknown[]);
+export function defineBlocks(locale: Locale = 'en'): void {
+  const t = translator(locale);
+  Blockly.common.defineBlocksWithJsonArray(buildBlockDefs(locale) as unknown[]);
   // slot_ref carries a live dropdown, so it is defined in JS, not JSON
   (Blockly.Blocks as Record<string, unknown>)['slot_ref'] = {
     init(this: Blockly.Block): void {
       this.appendDummyInput()
-        .appendField('say slot:')
+        .appendField(t('block.slot_ref_label'))
         .appendField(
           new SlotRefDropdown(
             ((): string[][] => slotOptionsFor(this)) as never,
