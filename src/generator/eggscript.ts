@@ -14,7 +14,7 @@
  */
 import * as Blockly from 'blockly';
 import { slugifyIntent, NamePool, TopicMap } from './slug';
-import { findEnclosingIntent } from '../blocks/definitions';
+import { namesAvailableAt } from '../blocks/definitions';
 
 const ORDER_NONE = 99;
 const SLOT_NAME_RE = /^[a-z_][a-z0-9_]*$/
@@ -64,6 +64,12 @@ export class EggscriptGenerator extends Blockly.Generator {
         || block.getFieldValue('OPTIONAL') === 'TRUE';
       const suffix = type === 'str' ? '' : `:${type}`;
       return [optional ? `{${name}${suffix}?}` : `{${name}${suffix}}`, ORDER_NONE];
+    };
+    this.forBlock['code_block'] = (block: Block): string => {
+      const code = block.getFieldValue('CODE') ?? '';
+      // one Run-Python block = one line of python (kid-legible, and the
+      // field is single-line); the fence wraps it per language spec
+      return '\u0060\u0060\u0060\n' + code.replace(/\s+/g, ' ').trim() + '\n\u0060\u0060\u0060\n';
     };
     this.forBlock['enable_layer'] = (block: Block): string => {
       return `@enable ${this.topics.allocate(block.getFieldValue('TOPIC'))}\n`;
@@ -164,25 +170,9 @@ export class EggscriptGenerator extends Blockly.Generator {
     return `${text} {${name}}`.trim();
   }
 
-  /** Slot names declared by the enclosing intent's utterance rows (spec 9.5). */
+  /** Slot names available here (spec 9.5): declared slots + earlier scope writes. */
   declaredSlots(block: Block): string[] {
-    const intent = findEnclosingIntent(block);
-    if (!intent) {
-      return [];
-    }
-    const names: string[] = [];
-    let row = intent.getInputTargetBlock?.('UTTERANCES');
-    while (row) {
-      const slot = row.getInputTargetBlock?.('SLOT');
-      if (slot) {
-        const name = lineText(slot.getFieldValue('NAME')).toLowerCase();
-        if (name && !names.includes(name)) {
-          names.push(name);
-        }
-      }
-      row = row.nextConnection?.targetBlock() ?? null;
-    }
-    return names;
+    return namesAvailableAt(block);
   }
 
   /** Intent section including its auto-generated name (dedup across file). */

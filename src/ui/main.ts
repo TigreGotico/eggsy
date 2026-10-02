@@ -7,13 +7,13 @@ import { defineBlocks } from '../blocks/definitions';
 import { EggscriptGenerator } from '../generator/eggscript';
 import { Simulator } from '../sim/simulator';
 import { slugifyIntent } from '../generator/slug';
+import { addExportGlue, exportSkill, exportChatbot } from '../export/exporter';
 
 defineBlocks();
 const generator = new EggscriptGenerator();
 
-const toolbox: Blockly.utils.toolbox.ToolboxDefinition = {
-  kind: 'categoryToolbox',
-  contents: [
+function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinition {
+  const contents: Array<Record<string, unknown>> = [
     {
       kind: 'category',
       name: 'About',
@@ -60,11 +60,21 @@ const toolbox: Blockly.utils.toolbox.ToolboxDefinition = {
         { kind: 'block', type: 'disable_layer' },
       ],
     },
-  ],
-};
+  ];
+  if (advanced) {
+    // spec 3.6/7: the Code category is hidden until the kid opts in
+    contents.push({
+      kind: 'category',
+      name: 'Code',
+      colour: '0',
+      contents: [{ kind: 'block', type: 'code_block' }],
+    });
+  }
+  return { kind: 'categoryToolbox', contents } as Blockly.utils.toolbox.ToolboxDefinition;
+}
 
 const blocklyDiv = document.getElementById('blockly')!;
-const workspace = Blockly.inject(blocklyDiv, { toolbox: toolbox as never });
+const workspace = Blockly.inject(blocklyDiv, { toolbox: buildToolbox(false) as never });
 const sourcePane = document.getElementById('source') as HTMLPreElement;
 
 const simulator = new Simulator();
@@ -198,6 +208,43 @@ simulator
   .catch((err) => {
     simStatus.textContent = 'simulator could not start: ' + String(err);
   });
+
+// exports (spec 11): the reference compilers run in the same pyodide runtime
+const simPrivate = simulator as unknown as { pyodide?: unknown };
+simulator
+  .ready(fetchText, fetchText)
+  .then(() => {
+    addExportGlue(simPrivate.pyodide as never);
+    document.getElementById('btn-export-skill')?.removeAttribute('disabled');
+    document.getElementById('btn-export-chatbot')?.removeAttribute('disabled');
+  })
+  .catch(() => undefined);
+document.getElementById('btn-export-skill')?.addEventListener('click', () => {
+  if (simPrivate.pyodide && currentScript.trim() !== '') {
+    try {
+      exportSkill(simPrivate.pyodide as never, currentScript);
+    } catch (err) {
+      simStatus.textContent = 'export failed: ' + String(err);
+    }
+  }
+});
+document.getElementById('btn-export-chatbot')?.addEventListener('click', () => {
+  if (simPrivate.pyodide && currentScript.trim() !== '') {
+    try {
+      exportChatbot(simPrivate.pyodide as never, currentScript);
+    } catch (err) {
+      simStatus.textContent = 'export failed: ' + String(err);
+    }
+  }
+});
+
+// spec 7: eggsy.advancedBlocks - reveals the Code category
+document.getElementById('chk-advanced')?.addEventListener('change', (e) => {
+  const checked = (e.target as HTMLInputElement).checked;
+  (workspace as unknown as { updateToolbox(d: unknown): void }).updateToolbox(
+    buildToolbox(checked),
+  );
+});
 
 /** Spec 10 starter project 1: "Say hello". */
 const HELLO = {

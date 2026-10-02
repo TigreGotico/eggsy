@@ -85,6 +85,15 @@ export const BLOCK_DEFS: BlockDef[] = [
     tooltip: 'A name the user fills in when they talk',
   },
   {
+    type: 'code_block',
+    message0: 'Run Python: %1',
+    args0: [{ type: 'field_input', name: 'CODE', text: 'scope["result"] = 1 + 1' }],
+    colour: 0,
+    previousStatement: 'action',
+    nextStatement: 'action',
+    tooltip: 'Advanced: run one line of Python',
+  },
+  {
     type: 'layer_header',
     message0: 'Only available after: %1',
     args0: [{ type: 'field_input', name: 'TOPIC', text: 'my topic' }],
@@ -124,27 +133,28 @@ export const BLOCK_DEFS: BlockDef[] = [
   },
 ];
 
+/** Keeps a stored name even when the live options do not contain it yet:
+ *  during serialization load the connections are not wired, so the live
+ *  options are empty; rejecting the value there would erase the kid's work. */
+class SlotRefDropdown extends Blockly.FieldDropdown {
+  protected doClassValidation_(newValue?: string): string | null {
+    return newValue ?? null;
+  }
+}
+
 // spec 9.2/9.5: the slot reference dropdown only ever offers names declared
 // by the enclosing intent's utterance rows - computed live when the menu opens
 export function slotOptionsFor(block: Blockly.Block): string[][] {
-  const intent = findEnclosingIntent(block);
-  if (!intent) {
-    return [['(drop me inside a "Bot says" block)', '']];
-  }
-  const names: string[] = [];
-  let row = intent.getInputTargetBlock?.('UTTERANCES');
-  while (row) {
-    const slot = row.getInputTargetBlock?.('SLOT');
-    if (slot) {
-      const name = (slot.getFieldValue('NAME') ?? '').trim().toLowerCase();
-      if (name && !names.includes(name)) {
-        names.push(name);
-      }
-    }
-    row = row.nextConnection?.targetBlock() ?? null;
-  }
+  // the dropdown lives inside a slot_ref whose parent is the Bot-says
+  // block that says the name (spec 9.2/9.5)
+  const target = block.getParent?.() ?? block;
+  const names = namesAvailableAt(target);
   if (names.length === 0) {
-    return [['(declare a slot in a "the user says" row first)', '']];
+    const intent = findEnclosingIntent(block);
+    if (!intent) {
+      return [['(drop me inside a "Bot says" block)', '']];
+    }
+    return [['(declare a slot or run Python first)', '']];
   }
   return names.map((n) => [n, n]);
 }
@@ -161,6 +171,49 @@ export function findEnclosingIntent(block: Blockly.Block): Blockly.Block | null 
   return null;
 }
 
+/** spec 9.5 / language.md 8.4: names written to scope in Code blocks. */
+export const SCOPE_WRITE_RE = /scope\s*\[\s*["']([a-z_][a-z0-9_]*)["']\s*\]\s*=/;
+
+/**
+ * Slot names available at `target`'s position in the enclosing intent:
+ * declared slots plus names written to scope by earlier Code blocks
+ * (visual-editor spec 9.5 - "the name isn't available here").
+ */
+export function namesAvailableAt(target: Blockly.Block): string[] {
+  const intent = findEnclosingIntent(target);
+  if (!intent) {
+    return [];
+  }
+  const names: string[] = [];
+  let row = intent.getInputTargetBlock?.('UTTERANCES');
+  while (row) {
+    const slot = row.getInputTargetBlock?.('SLOT');
+    if (slot) {
+      const name = String(slot.getFieldValue('NAME') ?? '').trim().toLowerCase();
+      if (name && !names.includes(name)) {
+        names.push(name);
+      }
+    }
+    row = row.nextConnection?.targetBlock() ?? null;
+  }
+  // walk the DO stack up to (but not past) the target block's container
+  let action = intent.getInputTargetBlock?.('DO');
+  while (action) {
+    if (action === target) {
+      break;
+    }
+    if (action.type === 'code_block') {
+      const code = String(action.getFieldValue('CODE') ?? '');
+      const m = code.match(SCOPE_WRITE_RE);
+      if (m && !names.includes(m[1])) {
+        names.push(m[1]);
+      }
+    }
+    action = action.nextConnection?.targetBlock() ?? null;
+  }
+  return names;
+}
+
 export function defineBlocks(): void {
   Blockly.common.defineBlocksWithJsonArray(BLOCK_DEFS as unknown[]);
   // slot_ref carries a live dropdown, so it is defined in JS, not JSON
@@ -169,9 +222,9 @@ export function defineBlocks(): void {
       this.appendDummyInput()
         .appendField('say slot:')
         .appendField(
-          new Blockly.FieldDropdown(
+          new SlotRefDropdown(
             ((): string[][] => slotOptionsFor(this)) as never,
-          ),
+          ) as unknown as Blockly.Field,
           'NAME',
         );
       this.setOutput(true, null);
