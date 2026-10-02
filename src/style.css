@@ -1,0 +1,9 @@
+html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+body { display: flex; flex-direction: column; }
+header { display: flex; gap: 12px; align-items: center; padding: 6px 12px; border-bottom: 1px solid #ccc; }
+header h1 { font-size: 16px; margin: 0 16px 0 0; }
+main { flex: 1; display: flex; min-height: 0; }
+#blockly { flex: 1; min-width: 0; }
+#source-panel { width: 360px; border-left: 1px solid #ccc; display: flex; flex-direction: column; }
+#source-panel h2 { font-size: 13px; margin: 8px 12px; }
+#source { flex: 1; overflow: auto; margin: 0; padding: 0 12px; font-family: ui-monospace, monospace; font-size: 13px; white-space: pre; }

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Eggsy</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header>
+    <h1>Eggsy</h1>
+    <button id="btn-hello">Say hello example</button>
+    <button id="btn-download">Download .eggscript</button>
+  </header>
+  <main>
+    <div id="blockly"></div>
+    <section id="source-panel">
+      <h2>Eggscript (read-only)</h2>
+      <pre id="source"></pre>
+    </section>
+  </main>
+  <script type="module" src="/src/ui/main.ts"></script>
+</body>
+</html>
