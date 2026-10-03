@@ -9,15 +9,18 @@ import { defineBlocks } from '../blocks/definitions';
 import { EggscriptGenerator } from '../generator/eggscript';
 import { Simulator } from '../sim/simulator';
 import { slugifyIntent } from '../generator/slug';
-import { addExportGlue, exportSkill, exportChatbot } from '../export/exporter';
+import { downloadBase64 } from '../export/exporter';
 import { translator, type Locale } from '../i18n';
 import { THEMES, applyPageTheme, type ThemeName } from './themes';
 import { STARTERS, type Starter } from './starters';
+import { eggscriptToState, ImportError } from '../importer/eggscriptToBlocks';
 
 const locale = (localStorage.getItem('eggsy.lang.ui') as Locale) || 'en';
 const t = translator(locale);
+document.documentElement.lang = locale;
 defineBlocks(locale);
 const generator = new EggscriptGenerator();
+const AUTOSAVE_KEY = 'eggsy.current';
 
 function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinition {
   const contents: Array<Record<string, unknown>> = [
@@ -97,8 +100,6 @@ let currentScript = '';
 let simReady = false;
 let lastLoad = 0;
 
-const fetchText = (p: string) => fetch(`./eggscript/${p}`).then((r) => r.text());
-
 function chatLine(text: string, cls: string): void {
   const div = document.createElement('div');
   div.className = cls;
@@ -107,12 +108,18 @@ function chatLine(text: string, cls: string): void {
   simChat.scrollTop = simChat.scrollHeight;
 }
 
-function renderChips(): void {
+async function renderChips(): Promise<void> {
   simChips.innerHTML = '';
   if (!simReady) {
     return;
   }
-  for (const utterance of simulator.trySayings()) {
+  let sayings: string[] = [];
+  try {
+    sayings = await simulator.trySayings();
+  } catch {
+    return;
+  }
+  for (const utterance of sayings) {
     const btn = document.createElement('button');
     btn.textContent = utterance;
     btn.addEventListener('click', () => {
@@ -145,28 +152,33 @@ function flashIntent(intentName: string | null): void {
   }
 }
 
-function submitToSim(): void {
+async function submitToSim(): Promise<void> {
   const utt = simInput.value.trim();
   if (!utt || !simReady) {
     return;
   }
   simInput.value = '';
   chatLine(utt, 'user');
-  const reply = simulator.say(utt);
-  if (reply.intentName === null) {
-    chatLine(t('ui.miss'), 'miss');
-  } else {
-    for (const line of reply.replies) {
-      chatLine(line, 'bot');
+  try {
+    const reply = await simulator.say(utt);
+    if (reply.intentName === null) {
+      chatLine(t('ui.miss'), 'miss');
+    } else {
+      for (const line of reply.replies) {
+        chatLine(line, 'bot');
+      }
     }
+    flashIntent(reply.intentName);
+  } catch {
+    // the code timeout respawned the brain: tell the kid plainly
+    chatLine(t('ui.sim_timeout'), 'miss');
   }
-  flashIntent(reply.intentName);
   renderChips();
 }
 
 document.getElementById('sim-form')?.addEventListener('submit', (e) => {
   e.preventDefault();
-  submitToSim();
+  void submitToSim();
 });
 
 function reloadSim(): void {
@@ -182,12 +194,12 @@ function reloadSim(): void {
     if (currentScript.trim() === '') {
       return;
     }
-    try {
-      simulator.load(currentScript);
-      renderChips();
-    } catch {
-      /* the kid is mid-edit; keep the previous run */
-    }
+    simulator
+      .load(currentScript)
+      .then(() => renderChips())
+      .catch(() => {
+        /* the kid is mid-edit; keep the previous run */
+      });
   }, 400);
 }
 
@@ -198,6 +210,7 @@ function render(): void {
   } catch (err) {
     sourcePane.textContent = String(err);
   }
+  autosave();
   reloadSim();
 }
 workspace.addChangeListener((): void => render());
@@ -251,32 +264,149 @@ starterSelect.addEventListener('change', () => {
 });
 document.getElementById('btn-tour')?.addEventListener('click', () => {
   if (!currentStarter) {
-    loadStarter(STARTERS[0]);
-    starterSelect.value = STARTERS[0].id;
+    notice(t('ui.tour') + ': pick a starter project first');
+    return;
   }
   nextTourStep();
 });
 tourBar.addEventListener('click', () => nextTourStep());
 
-// open the first starter right away so the canvas is never empty
-loadStarter(STARTERS[0]);
+const noticeBar = document.getElementById('notice-bar') as HTMLDivElement;
 
-// exports (spec 11)
-const simPrivate = simulator as unknown as { pyodide?: unknown };
+function notice(text: string): void {
+  noticeBar.style.display = 'block';
+  noticeBar.textContent = text;
+  clearTimeout((noticeBar as unknown as { _timer?: ReturnType<typeof setTimeout> })._timer);
+  (noticeBar as unknown as { _timer?: ReturnType<typeof setTimeout> })._timer = setTimeout(
+    () => {
+      noticeBar.style.display = 'none';
+    },
+    8000,
+  );
+}
+
+function myProjectOption(): HTMLOptionElement {
+  let opt = starterSelect.namedItem?.('my-project') as HTMLOptionElement | null;
+  if (!opt) {
+    opt = document.createElement('option');
+    opt.id = 'my-project';
+    opt.value = 'my-project';
+    opt.textContent = t('ui.my_project');
+    starterSelect.appendChild(opt);
+  }
+  return opt;
+}
+
+function loadScript(text: string): boolean {
+  // the .eggscript text IS the save format (spec 8.1): import it back to blocks
+  try {
+    const state = eggscriptToState(text, generator);
+    currentStarter = null;
+    workspace.clear();
+    Blockly.serialization.workspaces.load(state as never, workspace);
+    starterSelect.value = myProjectOption().value;
+    render();
+    return true;
+  } catch (err) {
+    if (err instanceof ImportError) {
+      notice(t('ui.notice_import_failed') + ' ' + err.message);
+    }
+    return false;
+  }
+}
+
+// restore last session: positions first (spec 8.2), then the text, then starter
+const saved = localStorage.getItem(AUTOSAVE_KEY);
+if (!saved || (!restoreLayout() && !loadScript(saved))) {
+  loadStarter(STARTERS[0]);
+}
+
+// debounced autosave: the .eggscript text (spec 8.1) plus a UX-only
+// sidecar with block positions and zoom (spec 8.2)
+const LAYOUT_KEY = 'eggsy.layout';
+let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+function autosave(): void {
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => {
+    if (currentScript.trim() !== '') {
+      localStorage.setItem(AUTOSAVE_KEY, currentScript);
+      try {
+        const layout = Blockly.serialization.workspaces.save(workspace);
+        const zoom = (workspace as unknown as { zoomManager?: { scale: number } }).zoomManager
+          ?.scale;
+        localStorage.setItem(
+          LAYOUT_KEY,
+          JSON.stringify({ layout, zoom: zoom ?? 1 }),
+        );
+      } catch {
+        /* layout is best-effort (spec 8.2) */
+      }
+    }
+  }, 800);
+}
+
+function restoreLayout(): boolean {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (!raw) {
+      return false;
+    }
+    const { layout, zoom } = JSON.parse(raw) as {
+      layout: object;
+      zoom: number;
+    };
+    workspace.clear();
+    Blockly.serialization.workspaces.load(layout as never, workspace);
+    (workspace as unknown as { zoomManager?: { zoomTo: (z: number) => void } }).zoomManager?.zoomTo?.(
+      zoom,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// spec 5: open an existing .eggscript
+const fileInput = document.getElementById('file-input') as HTMLInputElement;
+document.getElementById('btn-open')?.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files?.[0];
+  if (!file) {
+    return;
+  }
+  const text = await file.text();
+  if (loadScript(text)) {
+    localStorage.setItem(AUTOSAVE_KEY, text);
+    notice(t('ui.notice_saved'));
+  }
+  fileInput.value = '';
+});
+
+// a friendly blank project
+document.getElementById('btn-new')?.addEventListener('click', () => {
+  localStorage.removeItem(AUTOSAVE_KEY);
+  starterSelect.value = STARTERS[0].id;
+  loadStarter(STARTERS[0]);
+});
+
+// spec 12.3: language switcher (block labels are baked at boot)
+const localeSelect = document.getElementById('locale-select') as HTMLSelectElement;
+localeSelect.value = locale;
+localeSelect.addEventListener('change', () => {
+  localStorage.setItem('eggsy.lang.ui', localeSelect.value);
+  location.reload();
+});
+
+// the brain boots in a worker (spec 7: runaway code cannot freeze the page)
 simulator
-  .ready(fetchText, fetchText)
-  .then(() => {
+  .ready()
+  .then(async () => {
     simReady = true;
     simStatus.textContent = t('ui.sim_ready');
     if (currentScript.trim() !== '') {
-      try {
-        simulator.load(currentScript);
-      } catch {
-        /* mid-edit */
-      }
+      await simulator.load(currentScript).catch(() => undefined);
       renderChips();
     }
-    addExportGlue(simPrivate.pyodide as never);
     document.getElementById('btn-export-skill')?.removeAttribute('disabled');
     document.getElementById('btn-export-chatbot')?.removeAttribute('disabled');
   })
@@ -284,22 +414,50 @@ simulator
     simStatus.textContent = 'simulator could not start: ' + String(err);
   });
 
+// exports (spec 11) run the reference compilers inside the worker
 document.getElementById('btn-export-skill')?.addEventListener('click', () => {
-  if (simPrivate.pyodide && currentScript.trim() !== '') {
-    try {
-      exportSkill(simPrivate.pyodide as never, currentScript);
-    } catch (err) {
-      simStatus.textContent = 'export failed: ' + String(err);
-    }
+  if (simReady && currentScript.trim() !== '') {
+    simulator
+      .export('skill', currentScript)
+      .then((b64) => downloadBase64('skill-ovos-skill.zip', b64))
+      .catch((err) => {
+        simStatus.textContent = 'export failed: ' + String(err);
+      });
   }
 });
 document.getElementById('btn-export-chatbot')?.addEventListener('click', () => {
-  if (simPrivate.pyodide && currentScript.trim() !== '') {
-    try {
-      exportChatbot(simPrivate.pyodide as never, currentScript);
-    } catch (err) {
-      simStatus.textContent = 'export failed: ' + String(err);
-    }
+  if (simReady && currentScript.trim() !== '') {
+    simulator
+      .export('chatbot', currentScript)
+      .then((b64) => downloadBase64('skill-chatbot.zip', b64))
+      .catch((err) => {
+        simStatus.textContent = 'export failed: ' + String(err);
+      });
+  }
+});
+
+// spec 12.4: read-aloud - hovering a block speaks its label
+document.getElementById('chk-readaloud')?.addEventListener('change', (e) => {
+  readAloud = (e.target as HTMLInputElement).checked;
+});
+let readAloud = false;
+document.getElementById('blockly')?.addEventListener('mouseover', (e) => {
+  if (!readAloud || !window.speechSynthesis) {
+    return;
+  }
+  const target = e.target as SVGElement;
+  const block = workspace
+    .getAllBlocks(true)
+    .find(
+      (b) =>
+        (b as unknown as { pathObject?: { svgPath?: SVGElement } }).pathObject
+          ?.svgPath === target,
+    );
+  if (block) {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(String(block.toString()));
+    utterance.lang = locale === 'pt' ? 'pt-PT' : 'en-US';
+    window.speechSynthesis.speak(utterance);
   }
 });
 

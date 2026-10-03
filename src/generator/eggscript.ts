@@ -242,6 +242,14 @@ export class EggscriptGenerator extends Blockly.Generator {
   workspaceToEggscript(workspace: Blockly.Workspace): string {
     const names = new NamePool();
     const sections: string[] = [];
+    const aboutCount = this.topBlocksSorted(workspace).filter(
+      (b) => b.type === 'about_skill',
+    ).length;
+    if (aboutCount > 1) {
+      throw new GenerationError(
+        'Only one "About this skill" block per skill - remove the extra one.',
+      );
+    }
     for (const b of this.topBlocksSorted(workspace)) {
       if (b.type === 'layer_header') {
         const target = b.nextConnection?.targetBlock();

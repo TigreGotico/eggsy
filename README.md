@@ -7,27 +7,34 @@ language that compiles to an OpenVoiceOS skill.
 Eggsy implements the prescriptive spec in
 `eggscript/docs/spec/visual-editor.md` (v0.1, codename Eggsy): blocks -> byte-exact
 `.eggscript` -> `OVOSSkillCompiler` -> OVOS skill. The reference eggscript
-parser, interpreter and compilers run in the browser via Pyodide, so the
-simulator, the round-trip checks and both exports execute the actual reference
-implementation - no semantic drift.
+parser, interpreter and compilers run in the browser via Pyodide **inside a Web
+Worker**, so the simulator, the round-trip checks and both exports execute the
+actual reference implementation - no semantic drift - and a runaway Run-Python
+block can never freeze the page.
 
-## Status: milestones 1-6 done
+## Status: feature complete against visual-editor spec v0.1
 
-- **M1** block categories 1-5 + Code (spec section 2), deterministic byte-exact
-  generator (section 4), reference round-trip verified against the real parser
-- **M2** slot pills with live scope-aware dropdowns (9.2/9.5), layer topics with
-  stable integers (3.5/9.4), authoring constraints at snap and generation time
-- **M3** importer with subset refusal and kid-readable reasons (section 5),
-  property tests: random block trees survive generate -> import -> generate
-- **M4** always-visible simulator pane (6.1) driven by the reference
-  CliInterpreter in Pyodide; Try-saying chips (6.2), 400ms block flash (6.3),
-  honest miss message (6.4), restart-on-edit
-- **M5** export to OVOS skill and standalone chatbot as zip downloads via the
-  reference compilers (section 11); .eggscript download is the graduate path;
-  Run-Python block, hidden until opted in (3.6/7)
-- **M6** themes bright/high-contrast/dark (7), English + Portuguese labels
-  (12.3), the five starter projects with a no-network guided walkthrough (10),
-  keyboard navigation toggle (12.1), PWA manifest + offline service worker
+- **Blocks** all six categories with fixed spec hues; the Code category is
+  hidden until opted in (section 3.6/7)
+- **Generator** deterministic, byte-exact (section 4); nothing silently
+  disappears - stray blocks, typed braces, empty code and duplicate About
+  blocks are refused with kid-readable errors
+- **Importer** subset refusal with reasons (section 5), exposed in the UI as
+  "Open .eggscript"; property tests: random block trees survive
+  generate -> import -> generate byte-identically
+- **Simulator** always visible (6.1), reference CliInterpreter in a worker;
+  Try-saying chips (6.2), 400ms block flash (6.3), honest miss (6.4),
+  restart-on-edit, codeTimeoutMs=1000 with worker respawn (7)
+- **Persistence** the generated `.eggscript` text is the save format (8.1):
+  debounced autosave, restore on boot; a UX-only layout sidecar keeps block
+  positions and zoom (8.2); Open / New / Download (graduate, section 11)
+- **Export** OVOS skill and standalone chatbot as zip downloads via the
+  reference compilers in the worker (section 11)
+- **Settings** advanced blocks, keyboard navigation (12.1), read-aloud mode
+  (12.4), themes bright/high-contrast/dark (7), English + Portuguese (12.3)
+- **Starters** the five spec'd projects with a no-network guided tour (10)
+- **Offline** PWA manifest + service worker (documents network-first, assets
+  cache-first), no telemetry (13)
 
 Design decisions worth knowing:
 
@@ -45,7 +52,7 @@ Design decisions worth knowing:
 ```
 npm install
 EGGSCRIPT_REPO=../eggscript npm run vendor   # sync public/eggscript + public/pyodide
-npm test                                     # 37 tests incl. the Pyodide runtime
+npm test                                     # 43 tests incl. the reference runtime
 npm run dev
 ```
 
@@ -63,19 +70,13 @@ EGGSCRIPT_REPO=../eggscript scripts/check_reference.sh
 
 eggscript is not on PyPI yet; CI picks this up when it ships.
 
-## Milestones
+## Honest gaps
 
-- [x] M1 blocks + byte-exact generator + reference verification
-- [x] M2 Variables + Layers + authoring constraints (spec 9)
-- [x] M3 importer + round-trip property CI
-- [x] M4 Pyodide simulator pane
-- [x] M5 export + graduate + Code category
-- [x] M6 themes, locales (en/pt), starters + tour, keyboard mode, PWA
-
-Not yet done (honest gaps): full accessibility audit (12) beyond Blockly's
-built-in keyboard navigation, read-aloud mode (12.4), `.eggsy.json` sidecar for
-block positions (8.2), icons in the manifest. The "When..." trigger category
-is deliberately deferred - it needs a spec revision (section 2) and pairs with
-the planned ovos-triggers-phal work.
+- A full manual accessibility audit (12) beyond Blockly's built-in keyboard
+  navigation - the read-aloud mode is best-effort via the browser TTS voices.
+- The simulator glue imports `_match_intent` from the reference interpreter -
+  a private seam; worth an upstream ask for a stable function.
+- The "When..." trigger category is deliberately deferred - it needs a spec
+  revision (section 2) and pairs with the planned ovos-triggers-phal work.
 
 Full plan: `docs/PLAN.md`. Reference specs live in the eggscript repo.

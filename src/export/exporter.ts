@@ -1,9 +1,6 @@
 /**
- * Export (visual-editor spec section 11) - runs the reference compilers inside
- * the pyodide runtime and hands the kid a zip download:
- *  - Export -> OVOS skill (OVOSSkillCompiler)
- *  - Export -> standalone chatbot (CliCompiler)
- *  - Graduate to text: the .eggscript download (the text IDE is a separate app)
+ * Export (visual-editor spec 11) - the reference compilers run inside the
+ * eggscript runtime (in the worker) and zip in python (stdlib zipfile).
  */
 import type { PyodideApi } from '../sim/runtime';
 
@@ -37,7 +34,7 @@ export function addExportGlue(pyodide: PyodideApi): void {
   );
 }
 
-function downloadBase64(name: string, b64: string): void {
+export function downloadBase64(name: string, b64: string): void {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) {
@@ -48,18 +45,4 @@ function downloadBase64(name: string, b64: string): void {
   a.download = name;
   a.click();
   URL.revokeObjectURL(a.href);
-}
-
-export function exportSkill(pyodide: PyodideApi, text: string, name = 'skill'): void {
-  pyodide.FS.writeFile('/tmp/export.eggscript', text);
-  const g = pyodide.globals as unknown as { get(k: string): (...a: unknown[]) => unknown };
-  const b64 = g.get('_export_skill')('/tmp/export.eggscript') as string;
-  downloadBase64(`${name}-ovos-skill.zip`, b64);
-}
-
-export function exportChatbot(pyodide: PyodideApi, text: string, name = 'skill'): void {
-  pyodide.FS.writeFile('/tmp/export.eggscript', text);
-  const g = pyodide.globals as unknown as { get(k: string): (...a: unknown[]) => unknown };
-  const b64 = g.get('_export_chatbot')('/tmp/export.eggscript') as string;
-  downloadBase64(`${name}-chatbot.zip`, b64);
 }

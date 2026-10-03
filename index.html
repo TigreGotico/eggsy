@@ -16,14 +16,23 @@
     <button id="btn-export-skill" disabled data-i18n="ui.export_skill">Export OVOS skill</button>
     <button id="btn-export-chatbot" disabled data-i18n="ui.export_chatbot">Export chatbot</button>
     <button id="btn-download" data-i18n="ui.download">Download .eggscript</button>
+    <button id="btn-open" data-i18n="ui.open">Open .eggscript</button>
+    <button id="btn-new" data-i18n="ui.new">New</button>
+    <input type="file" id="file-input" accept=".eggscript,text/plain" hidden />
     <label id="advanced-toggle"><input type="checkbox" id="chk-advanced" /> <span data-i18n="ui.advanced">advanced blocks</span></label>
     <label id="keyboard-toggle"><input type="checkbox" id="chk-keyboard" /> <span data-i18n="ui.keyboard">keyboard mode</span></label>
+    <label id="readaloud-toggle"><input type="checkbox" id="chk-readaloud" /> <span data-i18n="ui.readaloud">read aloud</span></label>
+    <select id="locale-select" aria-label="language">
+      <option value="en">English</option>
+      <option value="pt">Português</option>
+    </select>
     <select id="theme-select" aria-label="theme">
       <option value="bright">bright</option>
       <option value="high-contrast">high-contrast</option>
       <option value="dark">dark</option>
     </select>
   </header>
+  <div id="notice-bar" style="display: none"></div>
   <main>
     <div id="blockly">
       <div id="tour-bar" style="display: none" title="click for the next step"></div>

@@ -41,3 +41,12 @@ main { flex: 1; display: flex; min-height: 0; }
 body[data-eggsy-theme="dark"] { background: #1e1e1e; color: #eee; }
 body[data-eggsy-theme="dark"] header { border-color: #444; }
 body[data-eggsy-theme="high-contrast"] { background: #fff; color: #000; }
+
+#notice-bar {
+  background: #e8f0fe;
+  border-bottom: 1px solid #a8c0f0;
+  color: #1c3d7a;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
