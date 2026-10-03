@@ -21,6 +21,7 @@ document.documentElement.lang = locale;
 defineBlocks(locale);
 const generator = new EggscriptGenerator();
 const AUTOSAVE_KEY = 'eggsy.current';
+const LAYOUT_KEY = 'eggsy.layout';
 
 function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinition {
   const contents: Array<Record<string, unknown>> = [
@@ -315,15 +316,9 @@ function loadScript(text: string): boolean {
   }
 }
 
-// restore last session: positions first (spec 8.2), then the text, then starter
-const saved = localStorage.getItem(AUTOSAVE_KEY);
-if (!saved || (!restoreLayout() && !loadScript(saved))) {
-  loadStarter(STARTERS[0]);
-}
 
 // debounced autosave: the .eggscript text (spec 8.1) plus a UX-only
 // sidecar with block positions and zoom (spec 8.2)
-const LAYOUT_KEY = 'eggsy.layout';
 let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
 function autosave(): void {
   clearTimeout(autosaveTimer);
@@ -500,4 +495,11 @@ document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
 simStatus.textContent = t('ui.sim_loading');
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+}
+
+// boot last: every module-scope binding above must be initialized before
+// the restore code runs (it calls render() -> autosave() immediately)
+const saved = localStorage.getItem(AUTOSAVE_KEY);
+if (!saved || (!restoreLayout() && !loadScript(saved))) {
+  loadStarter(STARTERS[0]);
 }
