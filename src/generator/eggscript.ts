@@ -66,10 +66,16 @@ export class EggscriptGenerator extends Blockly.Generator {
       return [optional ? `{${name}${suffix}?}` : `{${name}${suffix}}`, ORDER_NONE];
     };
     this.forBlock['code_block'] = (block: Block): string => {
-      const code = block.getFieldValue('CODE') ?? '';
       // one Run-Python block = one line of python (kid-legible, and the
       // field is single-line); the fence wraps it per language spec
-      return '\u0060\u0060\u0060\n' + code.replace(/\s+/g, ' ').trim() + '\n\u0060\u0060\u0060\n';
+      const code = (block.getFieldValue('CODE') ?? '').replace(/\s+/g, ' ').trim();
+      if (!code) {
+        throw new GenerationError('A "Run Python" block is empty - take it out or write code in it.');
+      }
+      if (code.includes('\u0060')) {
+        throw new GenerationError('A "Run Python" block cannot contain backticks - they would break the code box.');
+      }
+      return '\u0060\u0060\u0060\n' + code + '\n\u0060\u0060\u0060\n';
     };
     this.forBlock['enable_layer'] = (block: Block): string => {
       return `@enable ${this.topics.allocate(block.getFieldValue('TOPIC'))}\n`;
@@ -151,7 +157,7 @@ export class EggscriptGenerator extends Blockly.Generator {
 
   /** One - or > line: text plus an optional slot reference (spec 9.2). */
   speakLine(block: Block, sigil: string): string {
-    const text = lineText(block.getFieldValue('LINE'));
+    const text = noBraces(lineText(block.getFieldValue('LINE')), 'text the bot says');
     const refBlock = block.getInputTargetBlock?.('REF');
     if (!refBlock) {
       return text;
@@ -176,12 +182,28 @@ export class EggscriptGenerator extends Blockly.Generator {
   }
 
   /** Intent section including its auto-generated name (dedup across file). */
-  intentSection(b: Block, names: NamePool, seen: Set<string>): string {
-    const first = b.getInputTargetBlock?.('UTTERANCES') as NamedBlock | null;
-    const firstText = first ? lineText(first.getFieldValue('UTTERANCE')) : '';
-    const name = names.allocate(slugifyIntent(firstText));
-    seen.add(name);
+  intentSection(b: Block, names: NamePool): string {
+    const name = names.allocate(slugifyIntent(this.firstEmittedRowText(b)));
     return this.intentBlock(b, name);
+  }
+
+  /**
+   * Spec 3.2 derives the name from the first utterance - in the editor that
+   * is the first row that actually emits a line (an empty first row is
+   * skipped on emission, so it must not name the intent either).
+   */
+  firstEmittedRowText(b: Block): string {
+    let row = b.getInputTargetBlock?.('UTTERANCES');
+    while (row) {
+      const text = lineText((row as NamedBlock).getFieldValue('UTTERANCE'));
+      const slot = row.getInputTargetBlock?.('SLOT');
+      const emits = text !== '' || !!slot;
+      if (emits) {
+        return text;
+      }
+      row = row.nextConnection?.targetBlock() ?? null;
+    }
+    return '';
   }
 
   /** Emit one intent section, e.g. "# hello\n+ hello\n- hello there\n". */
@@ -189,7 +211,7 @@ export class EggscriptGenerator extends Blockly.Generator {
     const rows: string[] = [];
     let row = block.getInputTargetBlock?.('UTTERANCES');
     while (row) {
-      const text = lineText((row as NamedBlock).getFieldValue('UTTERANCE'));
+      const text = noBraces(lineText((row as NamedBlock).getFieldValue('UTTERANCE')), 'text the user says');
       let line = text;
       const slot = row.getInputTargetBlock?.('SLOT');
       if (slot) {
@@ -220,7 +242,6 @@ export class EggscriptGenerator extends Blockly.Generator {
   workspaceToEggscript(workspace: Blockly.Workspace): string {
     const names = new NamePool();
     const sections: string[] = [];
-    const seen = new Set<string>();
     for (const b of this.topBlocksSorted(workspace)) {
       if (b.type === 'layer_header') {
         const target = b.nextConnection?.targetBlock();
@@ -230,9 +251,16 @@ export class EggscriptGenerator extends Blockly.Generator {
           );
         }
         const n = this.topics.allocate(b.getFieldValue('TOPIC'));
-        sections.push(`@layer ${n}\n` + this.intentSection(target, names, seen));
+        sections.push(`@layer ${n}\n` + this.intentSection(target, names));
       } else if (b.type === 'when_utterance') {
-        sections.push(this.intentSection(b, names, seen));
+        sections.push(this.intentSection(b, names));
+      } else if (b.type !== 'about_skill') {
+        // nothing silently disappears on a kid: a block outside a
+        // "When the user says" container is refused, not ignored
+        throw new GenerationError(
+          'This block needs to go inside a "When the user says" block - ' +
+            'it does nothing on its own.',
+        );
       }
     }
     const intents = sections;
@@ -258,4 +286,19 @@ export class EggscriptGenerator extends Blockly.Generator {
 /** Field values: trim, and strip newlines so a kid cannot inject sigils. */
 function lineText(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+/**
+ * Free text (what the user says / what the bot says) must not contain curly
+ * braces: braces are produced by slot blocks, and typing them would emit
+ * slot syntax the blocks cannot show back (and the reference linter would
+ * flag as an undeclared slot).
+ */
+function noBraces(value: string, what: string): string {
+  if (value.includes('{') || value.includes('}')) {
+    throw new GenerationError(
+      `Curly braces are made by slot blocks - take the { } out of the ${what}.`,
+    );
+  }
+  return value;
 }

@@ -35,7 +35,8 @@ export class TopicMap {
     const key = topic.trim().toLowerCase() || 'topic';
     let n = this.byName.get(key);
     if (n === undefined) {
-      n = this.byName.size + 1;
+      // never reuse an integer that a seeded (imported) topic already owns
+      n = 1 + Math.max(0, ...this.byInt.keys());
       this.byName.set(key, n);
       this.byInt.set(n, key);
     }

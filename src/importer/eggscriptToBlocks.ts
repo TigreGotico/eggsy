@@ -77,8 +77,12 @@ export function eggscriptToState(
       if (key === 'layer') {
         // parser semantics: @layer applies to the next intent; in the
         // editor's subset the previous intent ends here
-        pendingLayer = parseInt(value, 10);
-        generator.topics.seed(pendingLayer, `topic ${pendingLayer}`);
+        const n = parseInt(value, 10);
+        if (!Number.isInteger(n) || n < 1) {
+          throw new ImportError(`"@layer ${value}" is not a number Eggsy understands (line ${i + 1}).`);
+        }
+        pendingLayer = n;
+        generator.topics.seed(n, `topic ${n}`);
         current = null;
         continue;
       }
@@ -87,6 +91,9 @@ export function eggscriptToState(
           throw new ImportError(`"@${key}" must be inside an intent (line ${i + 1}).`);
         }
         const n = parseInt(value, 10);
+        if (!Number.isInteger(n) || n < 1) {
+          throw new ImportError(`"@${key} ${value}" is not a number Eggsy understands (line ${i + 1}).`);
+        }
         generator.topics.seed(n, `topic ${n}`);
         current.actions.push({ kind: key, n });
         continue;

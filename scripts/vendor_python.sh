@@ -13,6 +13,12 @@ cp -r "$REPO/eggscript" public/eggscript/eggscript
 rm -rf public/eggscript/eggscript/__pycache__ public/eggscript/eggscript/*/__pycache__
 sed -i 's/^from ovos_utils.parse import match_one$/from eggscript._match_one import match_one/' \
    public/eggscript/eggscript/interpreters/cli.py
+# the patch above is load-bearing: fail loudly if the import changed upstream
+if grep -q 'ovos_utils' public/eggscript/eggscript/interpreters/cli.py; then
+  echo "ERROR: eggscript's cli.py no longer has the expected ovos_utils import." >&2
+  echo "       Update scripts/vendor_python.sh for the new import line." >&2
+  exit 1
+fi
 cat > public/eggscript/eggscript/_match_one.py <<'PYEOF'
 """Stdlib stand-in for ovos_utils.parse.match_one (browser build).
 
