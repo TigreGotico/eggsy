@@ -1,28 +1,27 @@
 # Roadmap: a kid-friendly voice-assistant platform, OVOS-native
 
+STEALTH MODE: no public releases, no announcements, no public repos. The
+work is functionality-first: new blocks, deeper language coverage, device
+integration. Revisit visibility only when there is a reason to.
+
 Where this is all going: kids learn AI by building skills for their own
-voice assistant - on OpenVoiceOS, in the open, as community work.
+voice assistant - on OpenVoiceOS.
 
 Current state: Eggsy (TigreGotico/eggsy, private) is feature complete against
 visual-editor spec v0.1, documented, screenshot, 43 tests. The triggers plan
 is written. Everything below builds on those two.
 
-## Phase 0 - Ship Eggsy (short)
+## Phase 0 - Keep building (stealth)
 
-Make the editor public and alive.
+No public release. The repo stays private; nothing is announced.
 
-- [ ] Coordinate with TigreGotico: eggsy references eggscript's spec and
-      vendors its python; the repo lives in his org, so the reveal should be
-      a joint one (he is in the OVOS dev chat; he wrote the editor spec)
-- [ ] Tag v0.1.0, flip to public, add a README link from eggscript once he agrees
-- [ ] GitHub Pages deployment (it is a static PWA - push dist/, done)
-- [ ] CI: GitHub Actions - npm test, tsc, build, check_reference.sh against a
-      pinned eggscript commit, screenshots regeneration as an artifact
-- [ ] Announce: OVOS chat + community meeting; the demo is the walkthrough
-      tour + "export OVOS skill" on stage
+- [ ] CI on the private repo: GitHub Actions - npm test, tsc, build,
+      check_reference.sh against a pinned eggscript commit
+- [ ] New blocks and deeper language coverage (see the phases below);
+      every addition keeps the byte-exact round-trip guarantee
+- [ ] Internal preview builds only; screenshots regenerate per feature
 
-Exit criteria: a public URL a kid can open, an installable skill exported in
-front of witnesses.
+Exit criteria: a CI-green repo where each new block ships with tests.
 
 ## Phase 1 - Upstream seams (in parallel with Phase 2)
 
@@ -100,13 +99,11 @@ Exit criteria: one real classroom, one real lesson, kids teaching the box.
 
 ## Standing items
 
-- [ ] Every public step gets announced as OVOS community work
+- [ ] Nothing goes public without an explicit decision to leave stealth mode
 
 ## Risks / open decisions
 
-- TigreGotico coordination is the only human dependency; everything else is
-  engineering. He wrote the spec Eggsy implements, so treat him as co-owner.
-- The spec revision (new categories) must be his call - implementing first
-  and spec-revising later is the wrong order for a spec-first project.
+- Spec-fit first: new blocks must be expressible in eggscript v0.2 or
+  parked until the language supports them; nothing speculative ships.
 - Keep Eggsy a standalone static app; resist any server-side feature asks -
   the no-backend property is the trust story for parents.

@@ -65,6 +65,38 @@ export class EggscriptGenerator extends Blockly.Generator {
       const suffix = type === 'str' ? '' : `:${type}`;
       return [optional ? `{${name}${suffix}?}` : `{${name}${suffix}}`, ORDER_NONE];
     };
+    this.forBlock['bot_say_alternates'] = (block: Block): string => {
+      const host = block as Block & { rowCount: number };
+      let out = '';
+      for (let i = 0; i < host.rowCount; i++) {
+        out += '- ' + this.lineToCode(block, `ROW${i}_LINE`, `ROW${i}_REF`) + '\n';
+      }
+      return out;
+    };
+    this.forBlock['bot_say_order'] = (block: Block): string => {
+      const host = block as Block & { rowCount: number };
+      let out = '';
+      for (let i = 0; i < host.rowCount; i++) {
+        out += '> ' + this.lineToCode(block, `ROW${i}_LINE`, `ROW${i}_REF`) + '\n';
+      }
+      return out;
+    };
+    this.forBlock['random_number'] = (block: Block): string => {
+      const min = Number(block.getFieldValue('MIN') ?? 1);
+      const max = Number(block.getFieldValue('MAX') ?? 10);
+      if (!Number.isFinite(min) || !Number.isFinite(max) || min > max) {
+        throw new GenerationError(
+          'The random number block needs a small number first and a bigger one after it.',
+        );
+      }
+      const prefix = noBraces(lineText(block.getFieldValue('PREFIX')), 'text the bot says');
+      return (
+        '\u0060\u0060\u0060\n' +
+        `scope["eggsy_random"] = random.randint(${min}, ${max})` +
+        '\n\u0060\u0060\u0060\n' +
+        `- ${prefix} {eggsy_random}\n`
+      );
+    };
     this.forBlock['code_block'] = (block: Block): string => {
       // one Run-Python block = one line of python (kid-legible, and the
       // field is single-line); the fence wraps it per language spec
@@ -157,8 +189,13 @@ export class EggscriptGenerator extends Blockly.Generator {
 
   /** One - or > line: text plus an optional slot reference (spec 9.2). */
   speakLine(block: Block, sigil: string): string {
-    const text = noBraces(lineText(block.getFieldValue('LINE')), 'text the bot says');
-    const refBlock = block.getInputTargetBlock?.('REF');
+    return this.lineToCode(block, 'LINE', 'REF');
+  }
+
+  /** Shared line builder for single blocks and list-block rows. */
+  lineToCode(block: Block, lineField: string, refInput: string): string {
+    const text = noBraces(lineText(block.getFieldValue(lineField)), 'text the bot says');
+    const refBlock = block.getInputTargetBlock?.(refInput);
     if (!refBlock) {
       return text;
     }
@@ -213,10 +250,15 @@ export class EggscriptGenerator extends Blockly.Generator {
     while (row) {
       const text = noBraces(lineText((row as NamedBlock).getFieldValue('UTTERANCE')), 'text the user says');
       let line = text;
-      const slot = row.getInputTargetBlock?.('SLOT');
-      if (slot) {
-        const code = this.valueToCode(row, 'SLOT', ORDER_NONE);
-        line = code ? `${text} ${code}`.trim() : text;
+      for (const slotInput of ['SLOT', 'SLOT_2', 'SLOT_3']) {
+        if (!row.getInput?.(slotInput)) {
+          continue;
+        }
+        const slot = row.getInputTargetBlock?.(slotInput);
+        if (slot) {
+          const code = this.valueToCode(row, slotInput, ORDER_NONE);
+          line = code ? `${line} ${code}`.trim() : line;
+        }
       }
       if (line) {
         rows.push(`+ ${line}`);

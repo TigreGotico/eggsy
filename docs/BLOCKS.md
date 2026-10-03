@@ -34,14 +34,32 @@ name is auto-generated from the first emitting row's first three words
 ```
 
 **Utterance row** - one thing the person might say; multiple rows are
-alternatives. May carry one slot pill at the end.
+alternatives. Right-click to add up to three slot pills at the end of the
+row (e.g. "i am {age:int} {name}").
 
 ## Bot says
 
-**Bot says** - one spoken line; consecutive `Bot says` blocks are alternatives
-(the language treats consecutive `-` lines as a random pick). **Bot says in
-order** - consecutive lines are spoken one after another. Both may end with one
-slot reference, dropdown-limited to names available at that point (spec 9.2).
+**Bot says** - one spoken line. May end with one slot reference, picked from a
+dropdown limited to the names available at that point (spec 9.2).
+
+**Bot says one of** - a list of lines; right-click the block to add or remove
+lines. The language treats the group of `-` lines as a random pick, so the
+bot says a different one each time. Every line can carry a slot reference.
+
+**Bot says in order** - the same kind of list, but the lines are spoken one
+after another (`>` lines in the text).
+
+**Bot says a random number** - the bot picks a number between two bounds and
+says it (with an optional lead-in phrase). It writes the number into
+`scope["eggsy_random"]`, so later Bot-says blocks can use it in their
+dropdown - kids compose "say a number, then say it again" naturally.
+
+```eggscript
+- hi
+- hey there
+> one
+> two
+```
 
 ```eggscript
 - nice to meet you {name}

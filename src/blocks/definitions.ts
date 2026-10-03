@@ -46,10 +46,10 @@ export function buildBlockDefs(locale: Locale = 'en'): BlockDef[] {
   {
     type: 'utterance_row',
     message0: t('block.utterance_row'),
-    args0: [
-      { type: 'field_input', name: 'UTTERANCE', text: 'hello' },
-      { type: 'input_value', name: 'SLOT', check: 'slot' },
-    ],
+    args0: [{ type: 'field_input', name: 'UTTERANCE', text: 'hello' }],
+    message1: '%1',
+    args1: [{ type: 'input_value', name: 'SLOT', check: 'slot' }],
+    mutator: 'multi_slot',
     colour: 210,
     previousStatement: UTTERANCE_ROW,
     nextStatement: UTTERANCE_ROW,
@@ -86,6 +86,19 @@ export function buildBlockDefs(locale: Locale = 'en'): BlockDef[] {
     colour: 330,
     output: 'slot',
     tooltip: 'A name the user fills in when they talk',
+  },
+  {
+    type: 'random_number',
+    message0: t('block.random_number'),
+    args0: [
+      { type: 'field_number', name: 'MIN', value: 1, min: 0 },
+      { type: 'field_number', name: 'MAX', value: 10, min: 0 },
+      { type: 'field_input', name: 'PREFIX', text: 'your number is' },
+    ],
+    colour: 60,
+    previousStatement: ACTION,
+    nextStatement: ACTION,
+    tooltip: 'The bot picks a random number and says it',
   },
   {
     type: 'code_block',
@@ -213,14 +226,157 @@ export function namesAvailableAt(target: Blockly.Block): string[] {
         names.push(m[1]);
       }
     }
+    if (action.type === 'random_number' && !names.includes('eggsy_random')) {
+      names.push('eggsy_random');
+    }
     action = action.nextConnection?.targetBlock() ?? null;
   }
   return names;
 }
 
+/** Dynamic list rows: add/remove via the block's context menu (right-click),
+ *  which is friendlier to kids than Blockly's mutator puzzle editor. The row
+ *  count is saved as extraState so it round-trips through serialization
+ *  (extraState is applied before inputs, which is what makes dynamic inputs
+ *  loadable at all). */
+interface ListHost extends Blockly.Block {
+  rowCount: number;
+  addRow(i: number): void;
+  rebuildRows(count: number): void;
+}
+
+export const MAX_SLOTS_PER_ROW = 3;
+
+function listBlockDef(
+  label: string,
+  colour: number,
+  tooltip: string,
+  maxRows: number,
+  tr: (key: string) => string,
+): Record<string, unknown> {
+  const def: Record<string, unknown> = {
+    init(this: ListHost): void {
+      this.setColour(colour);
+      this.setTooltip(tooltip);
+      this.setPreviousStatement(true, ACTION);
+      this.setNextStatement(true, ACTION);
+      this.rowCount = 1;
+      this.addRow(0);
+    },
+    addRow(this: ListHost, i: number): void {
+      const input = this.appendValueInput(`ROW${i}_REF`).setCheck(null);
+      if (i === 0) {
+        input.appendField(label, 'HEAD');
+      }
+      input.appendField(new Blockly.FieldTextInput('hello there'), `ROW${i}_LINE`);
+    },
+    rebuildRows(this: ListHost, count: number): void {
+      for (let i = this.rowCount - 1; i >= 0; i--) {
+        this.removeInput(`ROW${i}_REF`);
+      }
+      this.rowCount = Math.max(1, count);
+      for (let i = 0; i < this.rowCount; i++) {
+        this.addRow(i);
+      }
+    },
+    saveExtraState(this: ListHost): { rowCount: number } {
+      return { rowCount: this.rowCount };
+    },
+    loadExtraState(this: ListHost, state: { rowCount?: number }): void {
+      this.rebuildRows(state?.rowCount ?? 1);
+    },
+  };
+  def['customContextMenu'] = function customContextMenu(
+    this: ListHost,
+    options: Array<{ text: string; enabled: boolean; callback?: () => void }>,
+  ): void {
+    const self = this;
+    options.push({
+      text: tr('menu.add_line'),
+      enabled: self.rowCount < maxRows,
+      callback: () => {
+        self.addRow(self.rowCount);
+        self.rowCount += 1;
+      },
+    });
+    if (self.rowCount > 1) {
+      options.push({
+        text: tr('menu.remove_line'),
+        enabled: true,
+        callback: () => {
+          self.rowCount -= 1;
+          self.removeInput(`ROW${self.rowCount}_REF`);
+        },
+      });
+    }
+  };
+  return def;
+}
+
+function registerMultiSlotMixin(locale: Locale): void {
+  const tr = translator(locale);
+  const names = ['SLOT', 'SLOT_2', 'SLOT_3'];
+  Blockly.Extensions.registerMixin('multi_slot', {
+    saveExtraState(this: ListHost): { slotCount: number } {
+      return { slotCount: this.rowCount };
+    },
+    loadExtraState(this: ListHost, state: { slotCount?: number }): void {
+      const target = Math.min(MAX_SLOTS_PER_ROW, Math.max(1, state?.slotCount ?? 1));
+      for (const name of names) {
+        if (this.getInput(name)) {
+          this.removeInput(name);
+        }
+      }
+      for (let i = 0; i < target; i++) {
+        this.appendValueInput(names[i]).setCheck('slot');
+      }
+      this.rowCount = target;
+    },
+    customContextMenu(
+      this: ListHost,
+      options: Array<{ text: string; enabled: boolean; callback?: () => void }>,
+    ): void {
+      const self = this;
+      options.push({
+        text: tr('menu.add_slot'),
+        enabled: self.rowCount < MAX_SLOTS_PER_ROW,
+        callback: () => {
+          self.appendValueInput(names[self.rowCount]).setCheck('slot');
+          self.rowCount += 1;
+        },
+      });
+      if (self.rowCount > 1) {
+        options.push({
+          text: tr('menu.remove_slot'),
+          enabled: true,
+          callback: () => {
+            self.rowCount -= 1;
+            self.removeInput(names[self.rowCount]);
+          },
+        });
+      }
+    },
+  });
+}
+
 export function defineBlocks(locale: Locale = 'en'): void {
   const t = translator(locale);
   Blockly.common.defineBlocksWithJsonArray(buildBlockDefs(locale) as unknown[]);
+  registerMultiSlotMixin(locale);
+  (Blockly.Blocks as Record<string, unknown>)['bot_say_alternates'] = listBlockDef(
+    t('block.bot_say_alternates').replace(' %1', ''),
+    60,
+    'The bot says one of these - a random pick each time',
+    8,
+    t,
+  );
+  (Blockly.Blocks as Record<string, unknown>)['bot_say_order'] = listBlockDef(
+    t('block.bot_say_order').replace(' %1', ''),
+    60,
+    'The bot says all of these, one after another',
+    8,
+    t,
+  );
   // slot_ref carries a live dropdown, so it is defined in JS, not JSON
   (Blockly.Blocks as Record<string, unknown>)['slot_ref'] = {
     init(this: Blockly.Block): void {

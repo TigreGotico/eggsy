@@ -52,7 +52,10 @@ function buildToolbox(advanced: boolean): Blockly.utils.toolbox.ToolboxDefinitio
       colour: '60',
       contents: [
         { kind: 'block', type: 'bot_say' },
+        { kind: 'block', type: 'bot_say_alternates' },
+        { kind: 'block', type: 'bot_say_order' },
         { kind: 'block', type: 'bot_say_sequence' },
+        { kind: 'block', type: 'random_number' },
       ],
     },
     {

@@ -139,13 +139,18 @@ export const STARTERS: Starter[] = [
           about('count to five'),
           when('when-count', 200, {
             utterance: 'count to five',
-            actions: chain([
-              { type: 'bot_say_sequence', id: 'seq1', fields: { LINE: 'one' } },
-              { type: 'bot_say_sequence', id: 'seq2', fields: { LINE: 'two' } },
-              { type: 'bot_say_sequence', id: 'seq3', fields: { LINE: 'three' } },
-              { type: 'bot_say_sequence', id: 'seq4', fields: { LINE: 'four' } },
-              { type: 'bot_say_sequence', id: 'seq5', fields: { LINE: 'five' } },
-            ]),
+            actions: [{
+              type: 'bot_say_order',
+              id: 'order',
+              extraState: { rowCount: 5 },
+              fields: {
+                ROW0_LINE: 'one',
+                ROW1_LINE: 'two',
+                ROW2_LINE: 'three',
+                ROW3_LINE: 'four',
+                ROW4_LINE: 'five',
+              },
+            }],
           }),
         ],
       },
