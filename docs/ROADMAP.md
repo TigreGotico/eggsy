@@ -41,11 +41,16 @@ message names have an OVOS message-spec PR in flight.
 
 ## Phase 2 - ovos-triggers-phal (the device side)
 
-The plan exists (triggers-ovos-plan.md); execute it.
+OpenVoiceOS/ovos-triggers-phal (private): done through M3.
 
-- [ ] M1 bus-client API merged; M2 plugin skeleton: activity via the
-      handler-lifecycle trio + session_id, SchedulerClient for all timing
-- [ ] M3 hardcoded triggers: idle/busy per session, time, random, passthrough
+- [x] plugin skeleton: activity via the handler-lifecycle trio + session_id,
+      SchedulerClient for all timing, passive run()
+- [x] hardcoded triggers: idle/busy per session, time, random, passthrough;
+      composable trackers (per-trigger windows, xor, session scoping,
+      XDG persistence); open vocabulary - any client may emit
+      ovos.trigger.fired; 17 FakeBus tests
+- [ ] bus-client contribution: tracker.py is written bus-agnostic and is
+      destined for ovos_bus_client/apis/triggers.py; PR when the API settles
 - [ ] M4 HiveMind satellite validation - triggers fire on the satellite;
       message-spec documentation
 - [ ] M5 optional ovos-workshop @triggers decorator
